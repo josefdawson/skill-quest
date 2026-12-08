@@ -2014,8 +2014,8 @@ async function api(path, options = {}) {
     }
     return data;
   } catch (e) {
-    // On static hosts (GitHub Pages) /api routes return 404 - use local fallback
-    if (e && e.status && !(e.status === 404 && String(path).startsWith('/api/'))) throw e;
+    // On static hosts (GitHub Pages) /api routes may return 404/405 - use local fallback
+    if (e && e.status && !((e.status === 404 || e.status === 405) && String(path).startsWith('/api/'))) throw e;
     return apiLocalFallback(path, options);
   }
 }
