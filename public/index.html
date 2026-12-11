@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SkillQuest (Early Access) — Learn. Level up. Lead.</title>
   <meta name="description" content="Pick a skill, complete lessons, earn XP, and climb the leaderboard. SkillQuest makes learning feel like a game you actually want to play.">
+
+  <meta property="og:title" content="SkillQuest — Learn. Level up. Lead.">
+  <meta property="og:description" content="Bite-sized lessons, instant feedback, XP, combos, and leaderboards. Try a lesson in seconds.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://josefdawson.github.io/skill-quest/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="SkillQuest — Learn. Level up. Lead.">
+  <meta name="twitter:description" content="Bite-sized lessons, instant feedback, XP, combos, and leaderboards.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&display=swap" rel="stylesheet">
@@ -35,6 +43,7 @@
       </div>
 
       <div class="nav-right" id="navRight">
+        <button class="btn btn-ghost" id="settingsBtn" type="button" style="padding:10px 12px;">Settings</button>
         <!-- Filled by JS -->
       </div>
     </nav>
@@ -42,6 +51,14 @@
 
   <main id="app">
     <!-- HOME VIEW -->
+    <div class="rival-bar hidden" id="rivalBar">
+      <div class="rival-bar-inner">
+        <span class="rival-fire">🔥</span>
+        <span id="rivalText">35 XP to pass Liam</span>
+        <span class="rival-combo" id="comboMeter">Combo 1x</span>
+      </div>
+      <div class="rival-track"><div class="rival-fill" id="rivalFill" style="width:35%"></div></div>
+    </div>
     <section class="view" id="view-home">
       <div class="hero container">
         <p class="eyebrow hero-eyebrow">
@@ -60,9 +77,23 @@
             <span class="stat-pill-label">bite-sized lessons</span>
           </div>
           <div class="stat-pill">
-            <span class="stat-pill-value" id="statPlayers">0</span>
-            <span class="stat-pill-label">learners on the board</span>
+            <span class="stat-pill-value" id="statPlayers">Instant</span>
+            <span class="stat-pill-label">feedback as you learn</span>
           </div>
+        </div>
+        <div class="hero-actions" style="margin-top:22px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+          <button class="btn btn-primary" id="exploreBtn" type="button" onclick="document.querySelector('.section-block')?.scrollIntoView({behavior:'smooth'})">Pick a skill</button>
+          <button class="btn btn-outline" type="button" onclick="try{openSettings()}catch(e){document.getElementById('settingsModal')?.classList.remove('hidden')}">Settings</button>
+        </div>
+        <div class="hero-sample" id="heroSample" style="margin-top:22px;padding:18px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.72);max-width:720px;">
+          <p class="hero-sample-label" style="font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#1F5C45;margin:0 0 8px;">Try a 10-second sample</p>
+          <p class="hero-sample-q" id="heroSampleQ" style="margin:0 0 12px;font-weight:700;font-size:1rem;">What does HTML do on a website?</p>
+          <div class="hero-sample-options" id="heroSampleOptions" style="display:flex;flex-wrap:wrap;gap:10px;">
+            <button class="hero-sample-opt" data-correct="1" style="padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;font:inherit;font-size:.9rem;">It gives the page structure</button>
+            <button class="hero-sample-opt" data-correct="0" style="padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;font:inherit;font-size:.9rem;">It makes coffee</button>
+            <button class="hero-sample-opt" data-correct="0" style="padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;font:inherit;font-size:.9rem;">It sends emails by itself</button>
+          </div>
+          <p class="hero-sample-feedback" id="heroSampleFeedback" style="margin:10px 0 0;color:var(--ink-muted);font-size:.88rem;min-height:1.2em;">Pick an answer for instant feedback.</p>
         </div>
       </div>
 
@@ -143,7 +174,7 @@
                 </div>
                 <div class="progress-meta-row">
                   <span>Lessons done</span>
-                  <span class="progress-meta-value" id="skillLessonsDone">0 / 0</span>
+                  <span class="progress-meta-value" id="skillLessonsDone">Pick a skill to begin</span>
                 </div>
               </div>
             </div>
@@ -278,6 +309,37 @@
     </div>
   </div>
 
+  <!-- SETTINGS MODAL -->
+  <div class="modal-overlay hidden" id="settingsModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" style="max-width:560px;">
+      <div class="modal-head">
+        <div class="modal-head-left">
+          <p class="eyebrow eyebrow--soft"><span class="eyebrow-line" aria-hidden="true"></span><span>Preferences</span></p>
+          <h3 class="modal-title" id="settingsTitle">Settings</h3>
+          <p class="modal-subtitle">Tune the experience. Changes save automatically.</p>
+        </div>
+        <button class="icon-btn" id="settingsCloseBtn" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="settings-group">
+          <label class="setting-row"><span class="setting-label"><strong>Sound effects</strong><span class="setting-desc">Clicks, correct/wrong chimes.</span></span><input type="checkbox" id="setSound" class="setting-check" checked></label>
+          <label class="setting-row"><span class="setting-label"><strong>Animations & effects</strong><span class="setting-desc">Confetti, XP floats, reward popups, motion.</span></span><input type="checkbox" id="setEffects" class="setting-check" checked></label>
+          <label class="setting-row"><span class="setting-label"><strong>Hype / combo HUD</strong><span class="setting-desc">Streaks, rival bar, overdrive callouts.</span></span><input type="checkbox" id="setHype" class="setting-check" checked></label>
+          <div class="setting-row setting-row--col"><div class="setting-label"><strong>Volume</strong><span class="setting-desc">Controls sound effect volume.</span></div><input type="range" id="setVolume" min="0" max="100" value="70" class="setting-range"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <p class="modal-footer-note">Sleek mode is on by default.</p>
+        <div class="modal-footer-actions">
+          <button class="btn btn-outline" id="settingsResetBtn" type="button">Reset defaults</button>
+          <button class="btn btn-primary" id="settingsSaveBtn" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ONBOARDING MODAL -->
   <div class="modal-overlay hidden" id="onboardModal" role="dialog" aria-modal="true" aria-labelledby="onboardTitle">
     <div class="modal modal--onboard">
@@ -316,7 +378,7 @@
         <span class="brand-name">Skill<span class="brand-accent">Quest</span></span>
         <p class="footer-tag">Early Access — learn a little. Level up a lot.</p>
       </div>
-      <p class="footer-note">Early Access build. Built with care for curious people. Your progress is saved to your account.</p>
+      <p class="footer-note">Early Access build. Built with care for curious people. Progress is saved in this browser (local storage). <a href="https://github.com/josefdawson/Skill-quest/issues/new" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline;">Suggest a skill / Report a bug</a></p>
     </div>
   </footer>
 

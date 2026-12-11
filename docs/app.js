@@ -79,6 +79,8 @@ const state = {
   leaderboardSkill: 'all',
   category: 'All',
   search: '',
+  settings: { sound: true, music: true, volume: 0.7, effects: true, hype: true },
+  combo: 1,
   prefs: null,
   // lesson modal
   lesson: null,         // { skill, lesson }
@@ -168,6 +170,7 @@ function getAudio() {
 }
 
 function floatXp(amount, x, y) {
+  if (!settingsAllowEffects()) return;
   const el = document.createElement('div');
   el.className = 'xp-float';
   el.textContent = `+${amount} XP`;
@@ -178,6 +181,7 @@ function floatXp(amount, x, y) {
 }
 
 function burstConfetti(x, y) {
+  if (!settingsAllowEffects()) return;
   const colors = ['#1F5C45','#D8A44A','#F0A88F','#7FB69A','#F5D58A'];
   for (let i=0;i<14;i++) {
     const p = document.createElement('div');
@@ -194,6 +198,7 @@ function burstConfetti(x, y) {
 
 let _rewardCooldown = 0;
 function showRewardPop(title, text, xp) {
+  if (!settingsAllowEffects()) return;
   const now = Date.now();
   if (now - _rewardCooldown < 1200) return;
   _rewardCooldown = now;
@@ -229,8 +234,166 @@ function maybeScrollReward(stepIndex, total) {
   showRewardPop(m[0], m[1], 5);
 }
 
+
+
+function openSettings() {
+  const m = document.getElementById('settingsModal'); if (!m) { try{showToast('Settings not found.');}catch{} return; }
+  try {
+    const st = state.settings || (state.settings = {sound:true,music:true,volume:0.7,effects:true,hype:true});
+    const snd=document.getElementById('setSound'); if(snd) snd.checked = !!st.sound;
+    const eff=document.getElementById('setEffects'); if(eff) eff.checked = !!st.effects;
+    const hyp=document.getElementById('setHype'); if(hyp) hyp.checked = !!st.hype;
+    const vol=document.getElementById('setVolume'); if(vol) vol.value = Math.round((st.volume ?? 0.7) * 100);
+  } catch(e) { console.error('settings populate error', e); }
+  m.classList.remove('hidden');
+  m.style.display = 'flex';
+}
+function closeSettings() { const m=document.getElementById('settingsModal'); if(!m) return; m.classList.add('hidden'); m.style.display=''; }
+function bindSettings() {
+  const btn = $('settingsBtn'); if (btn) btn.addEventListener('click', openSettings);
+  $('settingsCloseBtn')?.addEventListener('click', closeSettings);
+  $('settingsSaveBtn')?.addEventListener('click', closeSettings);
+  $('settingsModal')?.addEventListener('click', (e)=>{ if(e.target.id==='settingsModal') closeSettings(); });
+  $('setSound')?.addEventListener('change', e=>{ state.settings.sound = e.target.checked; saveSettings(); });
+  $('setEffects')?.addEventListener('change', e=>{ state.settings.effects = e.target.checked; saveSettings(); });
+  $('setHype')?.addEventListener('change', e=>{ state.settings.hype = e.target.checked; saveSettings(); document.getElementById('rivalBar')?.classList.toggle('hidden', !state.settings.hype); });
+  $('setVolume')?.addEventListener('input', e=>{ state.settings.volume = Number(e.target.value)/100; saveSettings(); });
+  $('settingsResetBtn')?.addEventListener('click', ()=>{ state.settings={sound:true,music:true,volume:0.7,effects:true,hype:true}; saveSettings(); openSettings(); showToast('Settings reset.'); });
+}
+
+function getPrestigeTitle() {
+  const xp = state.user?.totalXp || 0;
+  const done = Object.values(state.progress||{}).reduce((a,sk)=>a + Object.keys(sk||{}).length,0);
+  const best = Number(localStorage.getItem('sq_rush_best')||0);
+  if (best >= 200) return 'Deadeye';
+  if (done >= 10) return 'Relentless';
+  if (xp >= 500) return 'Vanguard';
+  if (done >= 1) return 'Rookie';
+  return 'Newcomer';
+}
+function getBadges() {
+  const done = Object.values(state.progress||{}).reduce((a,sk)=>a + Object.keys(sk||{}).length,0);
+  const best = Number(localStorage.getItem('sq_rush_best')||0);
+  const badges=[];
+  if (done>=1) badges.push({name:'First Win',icon:'◇'});
+  if (done>=5) badges.push({name:'On Track',icon:'⬡'});
+  if (done>=10) badges.push({name:'Relentless',icon:'⬢'});
+  if (best>=100) badges.push({name:'Rush 100',icon:'⚡'});
+  if (best>=200) badges.push({name:'Deadeye',icon:'◎'});
+  const hour=new Date().getHours(); if (hour>=0 && hour<5) badges.push({name:'Night Owl',icon:'☾'});
+  return badges;
+}
+
+function demoLogin() {
+  // Local guest/demo account (works offline/static)
+  const demo = { id: 'local-demo', username: 'demo', totalXp: Number(localStorage.getItem('sq_demo_xp')||0) || 120, level: 2, isDemo: true };
+  demo.level = (typeof levelFromXp==='function') ? levelFromXp(demo.totalXp) : (demo.level||1);
+  state.user = demo;
+  try { localStorage.setItem('sq_demo_user', JSON.stringify(demo)); } catch {}
+  try { renderTopbar(); } catch {}
+  try { renderContinue(); } catch {}
+  try { if (typeof closeAuth==='function') closeAuth(); else $('authModal')?.classList.add('hidden'); } catch {}
+  try { renderHome(); } catch {}
+  try { if (state.activeSkillId) { renderSkillDetail(state.activeSkillId); loadLeaderboard(state.activeSkillId).then(()=>{ try{renderMiniBoard(state.activeSkillId);}catch{} }); } } catch {}
+  showToast('Demo mode: progress saves in this browser.');
+}
+
+function startRushTimer() {
+  clearInterval(state.comboTimer);
+  if (!state.rush || state.settings?.hype === false) return;
+  let t = 100;
+  const bar = document.getElementById('rivalFill');
+  state.comboTimer = setInterval(()=>{
+    if (!state.rush) { clearInterval(state.comboTimer); return; }
+    t -= 2;
+    if (bar) bar.style.width = Math.max(0,t) + '%';
+    if (t <= 0) { state.rush.streak = 0; t = 100; const hb=document.getElementById('hypeBubble'); if(hb) hb.innerHTML = '<strong>RESET</strong> ? Combo drained. Answer fast.'; }
+  }, 200);
+}
+
+
+
+async function shareRank() {
+  const name = state.user?.username || 'Someone';
+  const xp = state.user?.totalXp || 0;
+  const lvl = state.user?.level || (typeof levelFromXp==='function' ? levelFromXp(xp) : 1);
+  const title = (typeof getPrestigeTitle==='function') ? getPrestigeTitle() : 'Learner';
+  const text = `I'm ${title} (${name}) on SkillQuest — Level ${lvl} with ${xp} XP. Can you beat my score? https://josefdawson.github.io/skill-quest/`;
+  try { await navigator.clipboard.writeText(text); showToast('Rank copied to clipboard.'); }
+  catch { prompt('Copy your rank:', text); }
+}
+function startBossChallenge(skill) {
+  const pool=[];
+  (skill.lessons||[]).forEach(lesson => (lesson.quiz||[]).forEach(q=>{ if(q && q.options) pool.push({skill,lesson,q}); }));
+  if (pool.length < 5) { showToast('Not enough questions for boss challenge yet.'); return; }
+  const picked = pool.sort(()=>Math.random()-0.5).slice(0,10);
+  state.rush = { score:0, lives:3, streak:0, best:Number(localStorage.getItem('sq_rush_best')||0), pool:picked, boss:true, bossSkill:skill.name };
+  startRushTimer();
+  renderRushQuestion();
+}
+function startEndlessRush() {
+  if (state._rushStarting) return;
+  state._rushStarting = true;
+  setTimeout(()=>{ state._rushStarting = false; }, 300);
+  const pool = [];
+  SKILLS.forEach(skill => (skill.lessons||[]).forEach(lesson => (lesson.quiz||[]).forEach(q => { if (q && q.options) pool.push({skill, lesson, q}); })));
+  if (!pool.length) { showToast('No questions available yet.'); return; }
+  state.rush = { score:0, lives:3, streak:0, best: Number(localStorage.getItem('sq_rush_best')||0), pool };
+  startRushTimer();
+  renderRushQuestion();
+}
+
+function renderRushQuestion() {
+  const r = state.rush; if (!r) return;
+  const modal = $('lessonModal'); const body = $('lessonBody'); const footer = $('lessonFooter');
+  modal.classList.remove('hidden');
+  const item = r.pool[Math.floor(Math.random()*r.pool.length)];
+  const q = item.q; const letters=['A','B','C','D','E','F'];
+  const hype = r.streak >= 5 ? 'OVERDRIVE' : (r.streak >= 3 ? (r.streak+'X STREAK') : 'READY');
+  body.innerHTML = `<div class="step-card step-card--active"><div class="step-topline"><p class="step-kind step-kind--try"><span>?</span><span>${r.boss ? 'Boss Challenge' : 'Endless Rush'}</span></p><div class="step-dots step-dots--count"><span class="step-dot-count">Score ${r.score} ? Lives ${r.lives} ? Streak ${r.streak}x</span></div></div><div class="hype-bubble" id="hypeBubble"><strong>${hype}</strong> ? ${escapeHtml(item.skill.name)}</div><div class="step-content"><p class="question-text" style="font-size:1.1rem;font-weight:700;color:var(--ink);">${escapeHtml(q.q)}</p></div><div class="quiz-options" id="rushOptions">${(q.options||[]).map((opt,idx)=>`<button class="quiz-option" data-index="${idx}"><span class="quiz-option-letter">${letters[idx]||''}</span><span class="quiz-option-text">${escapeHtml(opt)}</span></button>`).join('')}</div><div id="rushFeedback" class="quiz-feedback-wrap"></div></div>`;
+  footer.innerHTML = `<p class="modal-footer-note">Best ${r.best}</p><div class="modal-footer-actions"><button class="btn btn-outline" id="rushExitBtn">Exit</button></div>`;
+  $('rushExitBtn').onclick = ()=>{ clearInterval(state.comboTimer); closeLesson(); state.rush=null; };
+  body.querySelectorAll('[data-index]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      if (btn.disabled) return;
+      const idx=Number(btn.dataset.index); const correct = idx===q.answer;
+      body.querySelectorAll('[data-index]').forEach(b=>{ b.disabled=true; const bi=Number(b.dataset.index); if(bi===q.answer) b.classList.add('correct'); if(bi===idx && !correct) b.classList.add('wrong'); });
+      const fb=$('rushFeedback');
+      if (correct) {
+        r.streak++; const mult=Math.min(r.streak,8); r.score += 10*mult;
+        $('hypeBubble').innerHTML = `<strong>${r.streak>=5?'OVERDRIVE':'LOCKED IN'}</strong> ? Combo ${r.streak}x ? +${10*mult} XP`;
+        fb.innerHTML = `<div class="quiz-feedback quiz-feedback--correct"><strong>Correct.</strong> ${escapeHtml(q.why||'')}</div>`;
+        try{burstConfetti(window.innerWidth/2,260); floatXp(10*mult, window.innerWidth/2,260); playSound('correct');}catch{}
+      } else {
+        r.lives--; r.streak=0;
+        $('hypeBubble').innerHTML = `<strong>RESET</strong> ? Stay sharp.`;
+        fb.innerHTML = `<div class="quiz-feedback quiz-feedback--wrong"><strong>Not quite.</strong> ${escapeHtml(q.why||'')}</div>`;
+        try{playSound('wrong');}catch{}
+      }
+      r.best = Math.max(r.best, r.score); localStorage.setItem('sq_rush_best', String(r.best));
+      const nextFn = ()=>{ if (r.lives<=0){ const title = r.boss ? 'Boss Challenge complete' : 'Run complete'; const badge = (r.boss && r.score>=70) ? '<p class="level-up-note">Badge unlocked: <strong>Deadeye</strong></p>' : ''; body.innerHTML = `<div class="step-card step-card--active"><div class="step-content"><p class="eyebrow">${title}</p><h2 class="step-title" style="font-size:2rem;">Score: ${r.score}</h2><p class="step-text">Personal best: ${r.best}. ${r.boss ? 'You finished the boss challenge.' : 'Run it back and beat your record.'}</p>${badge}<div style="margin-top:14px;"><button class="btn btn-outline btn-small" id="rushShareBtn">Share score</button></div></div></div>`; footer.innerHTML = `<p class="modal-footer-note">${r.boss? (r.bossSkill||'Skill')+' boss':'Endless Rush'}</p><div class="modal-footer-actions"><button class="btn btn-outline" id="rushExitBtn2">Close</button><button class="btn btn-primary" id="rushAgainBtn">Play again</button></div>`; $('rushExitBtn2').onclick=()=>{clearInterval(state.comboTimer); closeLesson(); state.rush=null;}; $('rushAgainBtn').onclick=()=>{ clearInterval(state.comboTimer); if(r.boss && r.bossSkill){ const sk=SKILLS.find(x=>x.name===r.bossSkill); if(sk) return startBossChallenge(sk);} startEndlessRush(); }; const rs=document.getElementById('rushShareBtn'); if(rs) rs.onclick=async()=>{ const text=`I scored ${r.score} in SkillQuest Endless Rush (best ${r.best}). Can you beat me? https://josefdawson.github.io/skill-quest/`; try{await navigator.clipboard.writeText(text); showToast('Score copied.');}catch{prompt('Copy score:',text);} }; return; } renderRushQuestion(); };
+      footer.innerHTML = `<p class="modal-footer-note">Score ${r.score} ? Best ${r.best}</p><div class="modal-footer-actions"><button class="btn btn-outline" id="rushExitBtn">Exit</button><button class="btn btn-primary" id="rushNextBtn">${r.lives<=0?'See results':'Next'}</button></div>`;
+      $('rushExitBtn').onclick = ()=>{ clearInterval(state.comboTimer); closeLesson(); state.rush=null; };
+      $('rushNextBtn').onclick = nextFn;
+      if (correct && r.lives>0 && state.settings?.effects !== false) { setTimeout(()=>{ if(document.getElementById('rushNextBtn')) nextFn(); }, 650); }
+    });
+  });
+}
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem('sq_settings_v1');
+    if (raw) state.settings = { ...state.settings, ...JSON.parse(raw) };
+  } catch {}
+}
+function saveSettings() {
+  try { localStorage.setItem('sq_settings_v1', JSON.stringify(state.settings)); } catch {}
+}
+function settingsAllowSound(){ return state.settings?.sound !== false; }
+function settingsAllowEffects(){ return state.settings?.effects !== false; }
+function settingsVolume(){ return typeof state.settings?.volume === 'number' ? state.settings.volume : 0.7; }
 function playSound(type) {
   try {
+    if (!settingsAllowSound()) return;
     const ctx = getAudio();
     if (!ctx) return;
     const t = ctx.currentTime;
@@ -764,6 +927,21 @@ function renderSkillDetail(skillId) {
       if (lesson) openLesson(skill, lesson);
     });
   });
+  if (done >= total && total > 0) {
+    const boss = document.createElement('div');
+    boss.className = 'prize-card';
+    boss.style.marginTop='16px';
+    boss.innerHTML = `<div class="prize-card-top"><span class="prize-badge">⬡ Boss Challenge</span><span class="streak-reward">Badge reward</span></div><h4>Final test unlocked</h4><p>10-question mixed challenge from this skill. Beat it for a prestige badge.</p><div class="prize-claim"><button class="btn btn-primary btn-small" id="bossBtn">Start Boss Challenge</button> <button class="btn btn-outline btn-small" id="shareRankBtn">Share rank</button></div>`;
+    list.insertAdjacentElement('afterend', boss);
+    boss.querySelector('#bossBtn')?.addEventListener('click', ()=> startBossChallenge(skill));
+    boss.querySelector('#shareRankBtn')?.addEventListener('click', shareRank);
+  } else {
+    const share = document.createElement('div');
+    share.style.marginTop='12px';
+    share.innerHTML = `<button class="btn btn-outline btn-small" id="shareRankBtn">Share rank</button>`;
+    list.insertAdjacentElement('afterend', share);
+    share.querySelector('#shareRankBtn')?.addEventListener('click', shareRank);
+  }
 
   // side progress
   $('progressPercent').textContent = percent + '%';
@@ -771,7 +949,7 @@ function renderSkillDetail(skillId) {
   $('skillLevel').textContent = levelFromXp(xp);
   $('skillLessonsDone').textContent = `${done} / ${total}`;
   $('lessonsPanelSub').textContent = done >= total && total > 0
-    ? 'You completed every lesson in this skill. Nice work.'
+    ? 'You completed every lesson in this skill. Boss Challenge unlocked.'
     : 'Complete lessons to earn XP and level up.';
 
   // ring
@@ -784,9 +962,19 @@ function renderSkillDetail(skillId) {
   renderMiniBoard(skillId);
 }
 
+function seededLeaderboard() {
+  return [
+    { rank:1, userId:'seed-ava', username:'Ava', xp:450, level:3 },
+    { rank:2, userId:'seed-liam', username:'Liam', xp:320, level:2 },
+    { rank:3, userId:'seed-noah', username:'Noah', xp:210, level:2 },
+    { rank:4, userId:'seed-mia', username:'Mia', xp:140, level:1 },
+  ];
+}
+
 function renderMiniBoard(skillId) {
   const mini = $('miniBoard');
-  const rows = (state.leaderboard || []).slice(0, 5);
+  let rows = (state.leaderboard || []).slice(0, 5);
+  if (rows.length === 0) rows = seededLeaderboard();
   if (rows.length === 0) {
     mini.innerHTML = '<li class="mini-empty">No scores yet for this skill. Complete a lesson to claim the first spot.</li>';
     return;
@@ -892,9 +1080,9 @@ function updatePlayerCount() {
    ------------------------------------------ */
 function openLesson(skill, lesson) {
   if (!state.user) {
-    showToast('Please <strong>log in</strong> to start lessons and save your progress.');
-    openAuth('register');
-    return;
+    // guest mode: allow play, save locally
+    state.user = state.user || { id:'guest', username:'Guest', totalXp:0, level:1, lessonsCompleted:0, _guest:true };
+    showToast('Guest mode: progress is saved in this browser. Create an account anytime to keep it.');
   }
   const idx = skill.lessons.findIndex(l => l.id === lesson.id);
   if (idx > 0 && !isLessonCompleted(skill.id, skill.lessons[idx - 1].id)) {
@@ -915,6 +1103,7 @@ function openLesson(skill, lesson) {
   openModal('lessonModal');
 }
 
+function closeLesson(){ closeLessonModal(); }
 function closeLessonModal() {
   closeModal('lessonModal');
   state.lesson = null;
@@ -1210,6 +1399,18 @@ function showLessonStep() {
     const stars = state.score === totalQ ? 3 : (state.score >= Math.ceil(totalQ * 0.66) ? 2 : 1);
     const starsHtml = [1,2,3].map(n => `<span class="star ${n <= stars ? 'earned' : ''}" aria-hidden="true">&#9733;</span>`).join('');
 
+    const nextLesson = (skill.lessons || []).find((l, idx) => {
+      const thisIdx = (skill.lessons||[]).findIndex(x=>x.id===lesson.id);
+      return idx === thisIdx + 1;
+    });
+    const currentTotalXp = (state.user && state.user.totalXp) ? state.user.totalXp : 0;
+    const projectedXp = currentTotalXp + (already ? 0 : xpEarned);
+    const lvl = levelFromXp(currentTotalXp);
+    const nextLevelXp = xpForLevel(lvl + 1);
+    const prevLevelXp = xpForLevel(lvl);
+    const levelPct = nextLevelXp > prevLevelXp ? Math.min(100, Math.round(((projectedXp - prevLevelXp) / (nextLevelXp - prevLevelXp)) * 100)) : 100;
+    const xpToNext = Math.max(0, nextLevelXp - projectedXp);
+
     body.innerHTML = `
       <div class="lesson-complete">
         <div class="stars" aria-label="${stars} out of 3 stars">${starsHtml}</div>
@@ -1222,15 +1423,21 @@ function showLessonStep() {
           <span class="xp-reward-label">XP</span>
         </div>
         <p class="score-line">${stars} / 3 stars</p>
+        <div class="level-up-wrap">
+          <div class="level-up-head"><span>Level ${lvl}</span><span>${xpToNext} XP to Level ${lvl+1}</span></div>
+          <div class="progress-track"><div class="progress-fill" style="width:${levelPct}%"></div></div>
+          <p class="level-up-note">${xpToNext <= 20 ? 'So close! One more lesson could level you up.' : 'Keep going — every lesson pushes you up.'}</p>
+        </div>
         <span class="lesson-complete-sub" id="completionNote">${already ? 'You already earned XP for this lesson. Nice review!' : (state.user ? 'Saving your progress...' : 'Log in to save this XP to your account.')}</span>
       </div>
     `;
 
     footer.innerHTML = `
-      <p class="modal-footer-note">${!state.user ? 'Progress is not saved until you log in.' : 'Come back tomorrow to keep your streak going.'}</p>
+      <p class="modal-footer-note">${!state.user ? 'Progress is not saved until you log in.' : 'Momentum matters. Keep going.'}</p>
       <div class="modal-footer-actions">
         ${!state.user ? '<button class="btn btn-outline" id="completeLoginBtn">Log in to save</button>' : ''}
-        <button class="btn btn-primary" id="completeDoneBtn">Continue</button>
+        <button class="btn btn-outline" id="completeDoneBtn">Back to path</button>
+        ${nextLesson ? `<button class="btn btn-primary" id="completeNextBtn">Continue to ${escapeHtml(nextLesson.title)}</button>` : '<button class="btn btn-primary" id="completeDoneBtnPrimary">Continue</button>'}
       </div>
     `;
 
@@ -1364,6 +1571,30 @@ function startSpeechRecognition() {
 }
 
 async function finishLesson() {
+  // go straight to next lesson
+  try {
+    const skill = state.lesson?.skill;
+    const lesson = state.lesson?.lesson;
+    if (skill && lesson) {
+      const wasDone = isLessonCompleted(skill.id, lesson.id);
+      if (!wasDone) {
+        if (!state.progress[skill.id]) state.progress[skill.id] = {};
+        state.progress[skill.id][lesson.id] = true;
+        addTodayXp(lesson.xp || 0);
+        if (state.user) { state.user.totalXp = (state.user.totalXp || 0) + (lesson.xp || 0); state.user.level = (typeof levelFromXp==='function') ? levelFromXp(state.user.totalXp) : (state.user.level||1); }
+        try { localStorage.setItem('sq_progress_' + (state.user?.username || 'guest'), JSON.stringify(state.progress)); } catch {}
+      }
+      try { awardXp(skill, lesson); } catch(e) { console.error(e); }
+      try { renderTopbar(); renderContinue(); } catch {}
+      const idx = (skill.lessons||[]).findIndex(l=>l.id===lesson.id);
+      const next = (skill.lessons||[])[idx+1];
+      if (next) {
+        showToast('Lesson complete! Next up: ' + next.title);
+        openLesson(skill, next);
+        return;
+      }
+    }
+  } catch(e) { console.error('finishLesson next error', e); }
   state.lessonStep = 'done';
   showLessonStep();
 }
@@ -1977,3 +2208,81 @@ async function init() {
 
 // Start
 document.addEventListener('DOMContentLoaded', init);
+
+
+// delegated handler for completion next button
+document.addEventListener('click', (e) => {
+  const next = e.target.closest && e.target.closest('#completeNextBtn');
+  const primary = e.target.closest && e.target.closest('#completeDoneBtnPrimary');
+  if (primary) { try{playSound('next'); closeLessonModal(); if(state.activeSkillId) renderSkillDetail(state.activeSkillId);}catch{} }
+  if (next) {
+    try {
+      playSound('next');
+      const skill = state.lesson?.skill;
+      const lesson = state.lesson?.lesson;
+      if (!skill || !lesson) return;
+      const idx = (skill.lessons||[]).findIndex(l=>l.id===lesson.id);
+      const nl = skill.lessons[idx+1];
+      closeLessonModal();
+      if (state.activeSkillId) renderSkillDetail(state.activeSkillId);
+      if (nl) setTimeout(()=> openLesson(skill, nl), 120);
+    } catch {}
+  }
+
+});
+
+// Safe global bindings (functions may be defined later in file)
+try{
+  window.__sqStartEndlessRush = () => { if (typeof startEndlessRush==='function') return startEndlessRush(); };
+  window.__sqDemoLogin = () => { if (typeof demoLogin==='function') return demoLogin(); };
+  window.__sqShareRank = () => { if (typeof shareRank==='function') return shareRank(); };
+  window.__sqOpenSettings = () => { if (typeof openSettings==='function') return openSettings(); };
+}catch{}
+
+document.addEventListener('click',(e)=>{
+  const t=e.target;
+  if(!t) return;
+  if(t.id==='endlessRushBtn' || (t.closest && t.closest('#endlessRushBtn'))) { try{ if(typeof startEndlessRush==='function') startEndlessRush(); else showToast('Rush is loading...'); }catch(err){console.error(err); showToast('Could not start Rush.'); } }
+  if(t.id==='demoLoginBtnHero' || t.id==='demoLoginBtn' || (t.closest && (t.closest('#demoLoginBtnHero')||t.closest('#demoLoginBtn')))) { try{ if(typeof demoLogin==='function') demoLogin(); }catch(err){console.error(err);} }
+  if(t.id==='shareRankBtnTop' || (t.closest && t.closest('#shareRankBtnTop'))) { try{ if(typeof shareRank==='function') shareRank(); }catch(err){console.error(err);} }
+});
+
+
+// hero-sample-opt delegated
+document.addEventListener('click',(e)=>{
+  const opt = e.target && e.target.closest ? e.target.closest('.hero-sample-opt') : null;
+  if(!opt) return;
+  const correct = opt.dataset.correct === '1';
+  document.querySelectorAll('.hero-sample-opt').forEach(b=>{ b.classList.remove('correct','wrong'); b.style.background='#fff'; b.style.borderColor='var(--line)'; b.style.color=''; });
+  opt.style.background = correct ? '#EEF8F2' : '#FFF5F3';
+  opt.style.borderColor = correct ? '#B9D8C7' : '#E7C9C2';
+  opt.style.color = correct ? '#1F5C45' : '#8A3D2E';
+  const fb=document.getElementById('heroSampleFeedback');
+  if(fb) fb.textContent = correct ? 'Correct. Structure is HTML’s job. +10 XP vibe.' : 'Not quite. Try again.';
+  if(correct){ try{burstConfetti(window.innerWidth/2,200); floatXp(10,window.innerWidth/2,200); playSound('correct');}catch{} } else { try{playSound('wrong');}catch{} }
+});
+
+
+// settingsBtn delegated
+document.addEventListener('click',(e)=>{
+  const t=e.target;
+  if(!t) return;
+  const sbtn = t.closest ? t.closest('#settingsBtn') : null;
+  if (sbtn) { e.preventDefault(); try{openSettings();}catch(err){console.error(err); const m=document.getElementById('settingsModal'); if(m){m.classList.remove('hidden'); m.style.display='flex';}} }
+});
+
+
+// settingsClose delegated
+document.addEventListener('click',(e)=>{
+  const t=e.target; if(!t) return;
+  if (t.closest && (t.closest('#settingsCloseBtn') || t.closest('#settingsSaveBtn'))) { e.preventDefault(); try{closeSettings();}catch(err){console.error(err);} }
+  if (t.id === 'settingsModal') { try{closeSettings();}catch(err){console.error(err);} }
+  if (t.closest && t.closest('#settingsResetBtn')) {
+    e.preventDefault();
+    state.settings={sound:true,music:true,volume:0.7,effects:true,hype:true};
+    try{saveSettings();}catch{}
+    try{openSettings();}catch{}
+    try{showToast('Settings reset.');}catch{}
+  }
+});
+document.addEventListener('keydown',(e)=>{ if(e.key==='Escape'){ try{closeSettings();}catch{} } });

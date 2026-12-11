@@ -1,0 +1,17 @@
+  <button class="nav-link active" data-view="home">Skills</button>
+        <button class="nav-link" data-view="leaderboard">Leaderboard</button>
+      </div>
+
+      <div <button class="btn btn-ghost" id="settingsBtn" type="button" style="padding:10px 12px;">Settings</button>
+          class="nav-right" id="navRight">
+        <!-- Filled by JS -->
+      </div>
+    </nav>
+  </header>
+
+  <main id="app">
+    <!-- HOME VIEW -->
+    <div class="rival-bar hidden" id="rivalBar">
+      <div class="rival-bar-inner">
+        <span class="rival-fire">🔥</span>
+        <span id="rivalText">35 XP to pass Lia
